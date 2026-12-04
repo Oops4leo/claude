@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>라이브 챗</title>
+<style>
+  :root{
+    --bg:#1f1f1f; --surface:#2a2a2a; --line:#3a3a3a;
+    --text:#ececec; --muted:#9a9a9a; --accent:#7c83ff; --user-bubble:#2f3340;
+    --warn:#ffb86b; --radius:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+    -webkit-font-smoothing:antialiased;line-height:1.6;overflow:hidden;
+  }
+  .app{height:100vh;height:100dvh;display:flex;flex-direction:column}
+
+  /* ---------- 입력창 ---------- */
+  .composer-wrap{width:100%;max-width:760px;margin:0 auto;padding:12px 16px max(20px,env(safe-area-inset-bottom))}
+  .composer{
+    background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+    padding:10px 12px;display:flex;align-items:flex-end;gap:8px;
+    transition:border-color .2s,box-shadow .2s;
+  }
+  .composer:focus-within{border-color:#555;box-shadow:0 0 0 1px #444}
+  .composer textarea{
+    flex:1;background:transparent;border:none;outline:none;resize:none;color:var(--text);
+    font:inherit;font-size:16px;max-height:180px;padding:6px 4px;
+  }
+  .composer textarea::placeholder{color:var(--muted)}
+  .send-btn{
+    width:36px;height:36px;flex:0 0 auto;border:none;border-radius:10px;cursor:pointer;
+    background:var(--text);color:#1f1f1f;display:grid;place-items:center;
+    transition:opacity .15s,transform .1s;
+  }
+  .send-btn:disabled{opacity:.35;cursor:default}
+  .send-btn:not(:disabled):active{transform:scale(.92)}
+  .send-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .send-btn svg{width:18px;height:18px}
+  .send-btn.stop{animation:pop .18s both}
+
+  /* ---------- 친구 화면 ---------- */
+  #chatView{flex:1;display:flex;flex-direction:column;min-height:0}
+  .chat-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;padding:0 16px}
+  .chat-empty h1{font-size:28px;font-weight:500;letter-spacing:-.01em;opacity:.95;text-align:center;animation:rise .4s both}
+  .chat-empty .composer-wrap{padding-top:0}
+  .chat-scroll{flex:1;overflow-y:auto;min-height:0}
+  .chat-inner{max-width:760px;margin:0 auto;padding:28px 16px 8px}
+  .msg{display:flex;margin:18px 0}
+  .msg.anim{animation:rise .34s cubic-bezier(.2,.7,.2,1) both}
+  .msg.user{justify-content:flex-end}
+  .msg.user .bubble{
+    background:var(--user-bubble);padding:11px 15px;border-radius:18px 18px 4px 18px;
+    max-width:80%;font-size:15.5px;white-space:pre-wrap;word-break:break-word;
+  }
+  .msg.assistant .bubble{max-width:100%;font-size:16px;white-space:pre-wrap;word-break:break-word;padding:2px}
+  .gen{display:none;align-items:center;gap:10px;margin:18px 2px;color:var(--muted);font-size:14px;animation:rise .3s both}
+  .gen .dots{display:inline-flex;gap:4px}
+  .gen .dots i{width:6px;height:6px;border-radius:50%;background:var(--muted);display:block;animation:blink 1.2s infinite}
+  .gen .dots i:nth-child(2){animation-delay:.2s}
+  .gen .dots i:nth-child(3){animation-delay:.4s}
+  .gen .sec{font-variant-numeric:tabular-nums;opacity:.7}
+  .note{color:var(--muted);font-size:13px;margin:6px 2px 14px;opacity:.8;animation:rise .25s both}
+  .note.err{color:#ff8a8a}
+
+  @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  @keyframes blink{0%,100%{opacity:.25}50%{opacity:1}}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  @keyframes pop{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+  /* ---------- 관리자 화면 ---------- */
+  #adminView{flex:1;display:none;flex-direction:column;min-height:0}
+  .admin-top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .admin-top .title{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .admin-top .title small{color:var(--muted);font-weight:400;font-size:12px}
+  .conn{font-size:12px;font-weight:500;color:var(--muted)}
+  .conn::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#777;margin-right:5px;vertical-align:1px}
+  .conn.on{color:#7fd492}.conn.on::before{background:#4cc46a}
+  .conn.off{color:#ff8a8a}.conn.off::before{background:#e05555}
+  .admin-top .btns{display:flex;gap:6px}
+  .admin-top button{background:var(--surface);border:1px solid var(--line);color:var(--muted);
+    padding:7px 12px;border-radius:9px;font-size:13px;cursor:pointer;min-height:34px}
+  .admin-top button:hover{color:var(--text)}
+  .admin-top button.armed{color:var(--warn);border-color:#6b5434}
+  .admin-scroll{flex:1;overflow-y:auto;min-height:0}
+  .admin-inner{max-width:820px;margin:0 auto;padding:18px 16px 8px}
+  .admin-empty{color:var(--muted);font-size:14px;text-align:center;padding:40px 0}
+  .arow{margin:12px 0;display:flex;gap:10px;align-items:flex-start}
+  .arow.anim{animation:rise .25s both}
+  .arow .who{flex:0 0 58px;font-size:12px;font-weight:600;padding-top:3px}
+  .arow.user .who{color:var(--accent)}
+  .arow.assistant .who{color:var(--muted)}
+  .arow .txt{flex:1;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:10px;
+    padding:9px 13px;font-size:15px;white-space:pre-wrap;word-break:break-word}
+  .arow.user .txt{background:#262b38;border-color:#333c52}
+  .status-line{font-size:13px;padding:0 16px;height:22px;max-width:820px;margin:0 auto;width:100%;
+    opacity:0;transition:opacity .2s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .status-line.on{opacity:.95}
+  #liveTyping{color:var(--accent)}
+  #adminNote{color:var(--warn)}
+
+  /* ---------- 로그인 ---------- */
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);
+    display:none;align-items:center;justify-content:center;z-index:50;animation:fade .2s both;padding:16px}
+  .modal{background:var(--surface);border:1px solid var(--line);border-radius:18px;
+    width:100%;max-width:360px;padding:30px 26px;animation:rise .22s cubic-bezier(.2,.7,.2,1) both}
+  .modal h2{font-size:19px;font-weight:600;text-align:center;margin-bottom:4px}
+  .modal p{text-align:center;color:var(--muted);font-size:13px;margin-bottom:22px}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+  .field input{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;
+    padding:11px 13px;color:var(--text);font:inherit;font-size:16px;outline:none}
+  .field input:focus{border-color:#666}
+  .modal .err{color:#ff7a7a;font-size:13px;text-align:center;min-height:20px;margin:4px 0 8px}
+  .modal .enter{width:100%;background:var(--text);color:#1f1f1f;border:none;border-radius:10px;
+    padding:12px;font:inherit;font-size:15px;font-weight:600;cursor:pointer;margin-top:4px;min-height:44px}
+  .modal .enter:disabled{opacity:.5;cursor:default}
+  .modal .cancel{display:block;width:100%;text-align:center;background:none;border:none;
+    color:var(--muted);font-size:13px;margin-top:12px;cursor:pointer;min-height:36px}
+
+  /* ---------- 오류 안내 ---------- */
+  #fatal{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:70;display:none;
+    background:#3a2424;border:1px solid #6b3636;color:#ffd0d0;font-size:13px;padding:10px 14px;border-radius:10px;
+    max-width:calc(100% - 32px);text-align:center}
+
+  .corner{position:fixed;left:10px;bottom:8px;width:14px;height:14px;border-radius:50%;
+    opacity:.1;cursor:pointer;background:var(--muted);z-index:10}
+  .corner:hover{opacity:.3}
+  ::-webkit-scrollbar{width:10px}
+  ::-webkit-scrollbar-thumb{background:#3a3a3a;border-radius:10px;border:3px solid var(--bg)}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- 친구 화면 -->
+  <div id="chatView">
+    <div class="chat-empty" id="chatEmpty">
+      <h1 id="greetEl">무엇을 도와드릴까요?</h1>
+      <div class="composer-wrap">
+        <div class="composer">
+          <textarea id="ta1" rows="1" maxlength="3900" placeholder="메시지를 입력하세요…"></textarea>
+          <button class="send-btn" id="send1" disabled aria-label="보내기"></button>
+        </div>
+      </div>
+    </div>
+    <div class="chat-scroll" id="chatScroll" style="display:none">
+      <div class="chat-inner" id="chatInner">
+        <div class="gen" id="genEl"><span class="dots"><i></i><i></i><i></i></span><span class="sec" id="secEl">0s</span></div>
+      </div>
+    </div>
+    <div class="composer-wrap" id="chatDock" style="display:none">
+      <div class="composer">
+        <textarea id="ta1b" rows="1" maxlength="3900" placeholder="메시지를 입력하세요…"></textarea>
+        <button class="send-btn" id="send1b" disabled aria-label="보내기"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 관리자 화면 -->
+  <div id="adminView">
+    <div class="admin-top">
+      <div class="title">관리자 콘솔 <small id="roomLabel"></small> <span class="conn" id="connEl">연결 확인 중</span></div>
+      <div class="btns">
+        <button id="newChatBtn">새 대화</button>
+        <button id="logoutBtn">나가기</button>
+      </div>
+    </div>
+    <div class="admin-scroll" id="adminScroll">
+      <div class="admin-inner" id="adminInner"></div>
+    </div>
+    <div class="status-line" id="liveTyping">상대가 입력 중…</div>
+    <div class="status-line" id="adminNote"></div>
+    <div class="composer-wrap">
+      <div class="composer">
+        <textarea id="ta2" rows="1" maxlength="3900" placeholder="답장 입력… (상대 화면에 응답으로 표시됩니다)"></textarea>
+        <button class="send-btn" id="send2" disabled aria-label="보내기"></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 로그인 -->
+<div class="modal-bg" id="loginModal">
+  <div class="modal" role="dialog" aria-labelledby="loginTitle">
+    <h2 id="loginTitle">관리자 로그인</h2>
+    <p>관리자만 입장하세요</p>
+    <div class="field"><label for="loginId">아이디</label><input id="loginId" autocomplete="off" autocapitalize="off"></div>
+    <div class="field"><label for="loginPw">비밀번호</label><input id="loginPw" type="password" autocomplete="off" autocapitalize="off"></div>
+    <div class="err" id="loginErr"></div>
+    <button class="enter" id="loginEnter">입장</button>
+    <button class="cancel" id="loginCancel">취소</button>
+  </div>
+</div>
+
+<div id="fatal"></div>
+<div class="corner" id="cornerDot"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.7.1/firebase-app-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.7.1/firebase-database-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.7.1/firebase-auth-compat.js"></script>
+<script>
+(() => {
+/* ============ 여기만 바꾸면 됨 ============ */
+const CONFIG = {
+  firebase: {
+    apiKey:      "AIzaSyBf3PSLp-P5ZjhG8BBzWsTpKR_gdbboQp4",
+    authDomain:  "claude-f67fe.firebaseapp.com",
+    databaseURL: "https://claude-f67fe-default-rtdb.firebaseio.com",
+    projectId:   "claude-f67fe",
+    appId:       "1:89032469038:web:0408c5fb9b5264f9e64dbf"
+  },
+  // 비밀번호는 코드에 없음 → Firebase Authentication에서 검증
+  admin:      { id: "김현찬", email: "admin@claude-f67fe.firebaseapp.com" },
+  appName:    "라이브 챗",
+  greeting:   "무엇을 도와드릴까요?",
+  loginTitle: "관리자 로그인"
+};
+/* ======================================== */
+
+const $ = id => document.getElementById(id);
+const ICON_SEND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+const ICON_STOP = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2.2"/></svg>';
+
+const params = new URLSearchParams(location.search);
+const ROOM = (params.get('room') || 'main').replace(/[.#$\[\]\/]/g, '_').slice(0, 60) || 'main';
+
+let db = null, ready = false, view = 'chat';
+let serverOffset = 0, clearAt = 0, stopAt = 0, statusLoaded = false;
+const msgs = [];                 // {key, from, text, ts}
+let genTimer = null, genStart = 0, genActive = false;
+const refreshers = [];
+
+$('greetEl').textContent = CONFIG.greeting;
+$('loginTitle').textContent = CONFIG.loginTitle;
+$('roomLabel').textContent = 'room: ' + ROOM;
+document.title = CONFIG.appName;
+['send1','send1b','send2'].forEach(id => $(id).innerHTML = ICON_SEND);
+
+const now = () => Date.now() + serverOffset;
+const tsOf = m => (typeof m.ts === 'number' ? m.ts : now());
+const visible = () => msgs.filter(m => tsOf(m) > clearAt);
+const isTyping = e => e.isComposing || e.keyCode === 229;   // 한글 조합 중 Enter 무시
+const isAdminUser = u => !!u && (u.email || '').toLowerCase() === CONFIG.admin.email.toLowerCase();
+
+function fatal(text){ const el = $('fatal'); el.textContent = text; el.style.display = 'block'; }
+
+/* ---------------- Firebase ---------------- */
+function init(){
+  if (typeof firebase === 'undefined' || !firebase.database || !firebase.auth){
+    fatal('연결 모듈을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.');
+    return;
+  }
+  try{
+    firebase.initializeApp(CONFIG.firebase);
+    db = firebase.database();
+    ready = true;
+  }catch(e){
+    console.error(e); fatal('서버 설정 오류: ' + (e.message || e)); return;
+  }
+  db.ref('.info/serverTimeOffset').on('value', s => { serverOffset = s.val() || 0; });
+  db.ref('.info/connected').on('value', s => {
+    const on = !!s.val(), el = $('connEl');
+    el.textContent = on ? '연결됨' : '연결 끊김';
+    el.className = 'conn ' + (on ? 'on' : 'off');
+  });
+  const typingRef = roomRef().child('typing/user');
+  typingRef.onDisconnect().set(false).catch(()=>{});
+
+  // 상태(새 대화/중단) 먼저 읽고 → 메시지 구독 (옛 대화가 깜빡이지 않게)
+  roomRef().child('status').once('value')
+    .then(s => { const v = s.val() || {}; clearAt = num(v.clearAt); stopAt = num(v.stopAt); })
+    .catch(err => console.warn('status read', err))
+    .then(subscribe);
+}
+const num = v => (typeof v === 'number' ? v : 0);
+const roomRef = () => db.ref('rooms/' + ROOM);
+
+function subscribe(){
+  statusLoaded = true;
+  const mref = roomRef().child('messages').limitToLast(300);
+  const known = new Set();
+  const toMsg = (key, m) => (m && typeof m.text === 'string')
+    ? { key, from: m.from === 'assistant' ? 'assistant' : 'user', text: m.text, ts: m.ts } : null;
+
+  // 1) 기존 대화를 한 번에 불러와서 그리기 → 2) 이후 새 메시지만 실시간 추가
+  mref.once('value').then(s => {
+    const v = s.val() || {};
+    Object.keys(v).sort().forEach(k => { const m = toMsg(k, v[k]); if (m){ known.add(k); msgs.push(m); } });
+    rebuild();
+    mref.on('child_added', snap => {
+      if (known.has(snap.key)) return;
+      known.add(snap.key);
+      const msg = toMsg(snap.key, snap.val()); if (!msg) return;
+      msgs.push(msg);
+      if (tsOf(msg) > clearAt){ renderOne(msg, true); showDock(); scrollAll(); }
+      updateGen();
+    });
+  }).catch(err => { console.error(err); fatal('메시지를 불러올 권한이 없어요. 데이터베이스 규칙을 확인해 주세요.'); });
+
+  mref.on('child_changed', snap => {          // 서버 시간 확정 시 ts 갱신
+    const i = msgs.findIndex(x => x.key === snap.key);
+    const v = snap.val();
+    if (i >= 0 && v) msgs[i].ts = v.ts;
+  });
+  mref.on('child_removed', snap => {          // 규칙에 거부된 전송은 화면에서도 제거
+    known.delete(snap.key);
+    const i = msgs.findIndex(x => x.key === snap.key);
+    if (i >= 0) msgs.splice(i, 1);
+    document.querySelectorAll('[data-key="' + CSS.escape(snap.key) + '"]').forEach(n => n.remove());
+    updateGen();
+  });
+
+  roomRef().child('typing/user').on('value', s => {
+    $('liveTyping').classList.toggle('on', s.val() === true);
+  });
+  roomRef().child('status').on('value', s => {
+    const v = s.val() || {};
+    const newClear = num(v.clearAt), newStop = num(v.stopAt);
+    if (newStop > stopAt && view === 'admin') flashNote('상대가 응답을 중단했어요');
+    const changed = newClear !== clearAt || newStop !== stopAt;
+    clearAt = newClear; stopAt = newStop;
+    if (changed) rebuild();
+  });
+}
+
+/* ---------------- 전송 ---------------- */
+function push(from, text){
+  if (!ready) return Promise.reject(new Error('not ready'));
+  return roomRef().child('messages').push({ from, text, ts: firebase.database.ServerValue.TIMESTAMP });
+}
+function sendUser(text){
+  setUserTyping(false);
+  push('user', text).catch(err => {
+    console.error(err); stopGen();
+    addNote('메시지를 보내지 못했어요. 잠시 후 다시 시도해 주세요.', true);
+  });
+}
+function sendAssistant(text){
+  if (!isAdminUser(firebase.auth().currentUser)){
+    flashNote('로그인이 풀렸어요. 나갔다가 다시 로그인해 주세요.', 6000); return false;
+  }
+  push('assistant', text).catch(err => {
+    console.error(err);
+    flashNote('전송 실패 — 로그인이 풀렸을 수 있어요. 나갔다가 다시 로그인해 주세요.', 6000);
+  });
+}
+
+/* ---------------- 렌더 ---------------- */
+const chatInner = $('chatInner'), chatScroll = $('chatScroll'), genEl = $('genEl');
+const adminInner = $('adminInner'), adminScroll = $('adminScroll');
+
+function renderOne(m, animate){
+  const c = document.createElement('div');
+  c.className = 'msg ' + m.from + (animate ? ' anim' : '');
+  c.dataset.key = m.key;
+  const b = document.createElement('div'); b.className = 'bubble'; b.textContent = m.text;
+  c.appendChild(b);
+  chatInner.insertBefore(c, genEl);
+
+  const empty = adminInner.querySelector('.admin-empty'); if (empty) empty.remove();
+  const a = document.createElement('div');
+  a.className = 'arow ' + m.from + (animate ? ' anim' : '');
+  a.dataset.key = m.key;
+  const w = document.createElement('div'); w.className = 'who'; w.textContent = m.from === 'user' ? '상대' : '나(응답)';
+  const t = document.createElement('div'); t.className = 'txt'; t.textContent = m.text;
+  a.append(w, t);
+  adminInner.appendChild(a);
+}
+function rebuild(){
+  chatInner.querySelectorAll('.msg,.note').forEach(n => n.remove());
+  adminInner.textContent = '';
+  const vis = visible();
+  vis.forEach(m => renderOne(m, false));
+  if (!vis.length){
+    const e = document.createElement('div'); e.className = 'admin-empty';
+    e.textContent = '아직 대화가 없어요. 상대가 입력하면 여기에 떠요.';
+    adminInner.appendChild(e);
+    showEmpty();
+  } else showDock();
+  const last = vis[vis.length - 1];
+  if (last && last.from === 'user' && stopAt >= tsOf(last)) addNote('응답을 중단했습니다', false, false);
+  updateGen();
+  scrollAll();
+}
+function showDock(){
+  if (chatScroll.style.display === 'none'){
+    $('chatEmpty').style.display = 'none';
+    chatScroll.style.display = 'block';
+    $('chatDock').style.display = 'block';
+  }
+}
+function showEmpty(){
+  stopGen();
+  $('chatEmpty').style.display = 'flex';
+  chatScroll.style.display = 'none';
+  $('chatDock').style.display = 'none';
+}
+function addNote(text, isErr, animate = true){
+  const n = document.createElement('div');
+  n.className = 'note' + (isErr ? ' err' : '');
+  if (!animate) n.style.animation = 'none';
+  n.textContent = text;
+  showDock();
+  chatInner.insertBefore(n, genEl);
+  scrollAll();
+}
+function scrollAll(){
+  requestAnimationFrame(() => {
+    chatScroll.scrollTop = chatScroll.scrollHeight;
+    adminScroll.scrollTop = adminScroll.scrollHeight;
+  });
+}
+
+/* ---------------- 0s~ 카운터 / ■ 정지 ---------------- */
+function updateGen(){
+  if (view !== 'chat') return;
+  const vis = visible(), last = vis[vis.length - 1];
+  if (last && last.from === 'user' && !(stopAt >= tsOf(last))) startGen(tsOf(last));
+  else stopGen();
+}
+function startGen(from){
+  genActive = true; refreshAll();
+  if (genTimer) return;
+  showDock();
+  genStart = from || now();
+  genEl.style.display = 'flex';
+  chatInner.appendChild(genEl);
+  tick(); genTimer = setInterval(tick, 250);
+  scrollAll();
+}
+function tick(){ $('secEl').textContent = Math.max(0, Math.floor((now() - genStart) / 1000)) + 's'; }
+function stopGen(){
+  if (genTimer){ clearInterval(genTimer); genTimer = null; }
+  genEl.style.display = 'none';
+  if (genActive){ genActive = false; refreshAll(); }
+}
+function userStop(){
+  stopAt = now();               // 즉시 반영 (서버 값이 오면 다시 맞춰짐)
+  stopGen();
+  addNote('응답을 중단했습니다');
+  setUserTyping(false);
+  if (ready) roomRef().child('status/stopAt').set(firebase.database.ServerValue.TIMESTAMP).catch(e => console.warn(e));
+}
+
+/* ---------------- 입력창 ---------------- */
+function autosize(ta){ ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 180) + 'px'; }
+
+function friendComposer(taId, btnId){
+  const ta = $(taId), btn = $(btnId);
+  let mode = 'send';
+  function refresh(){
+    const want = genActive ? 'stop' : 'send';
+    if (want !== mode){
+      mode = want;
+      btn.innerHTML = want === 'stop' ? ICON_STOP : ICON_SEND;
+      btn.classList.toggle('stop', want === 'stop');
+      btn.setAttribute('aria-label', want === 'stop' ? '응답 중지' : '보내기');
+    }
+    btn.disabled = mode === 'send' && ta.value.trim() === '';
+    autosize(ta);
+  }
+  function act(){
+    if (genActive){ userStop(); return; }
+    const v = ta.value.trim(); if (!v) return;
+    if (!ready){ addNote('서버에 연결되지 않았어요.', true); return; }
+    sendUser(v);
+    ta.value = '';
+    startGen(now());
+    refresh(); ta.focus();
+  }
+  ta.addEventListener('input', () => { refresh(); if (ta.value) { setUserTyping(true); kickTyping(); } });
+  btn.addEventListener('click', act);
+  ta.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.shiftKey || isTyping(e)) return;
+    e.preventDefault();
+    if (!genActive) act();
+  });
+  refreshers.push(refresh);
+}
+function refreshAll(){ refreshers.forEach(f => f()); }
+friendComposer('ta1', 'send1');
+friendComposer('ta1b', 'send1b');
+
+(function adminComposer(){
+  const ta = $('ta2'), btn = $('send2');
+  const sync = () => { btn.disabled = ta.value.trim() === ''; autosize(ta); };
+  const fire = () => { const v = ta.value.trim(); if (!v) return; if (sendAssistant(v) === false) return; ta.value = ''; sync(); ta.focus(); };
+  ta.addEventListener('input', sync);
+  btn.addEventListener('click', fire);
+  ta.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.shiftKey || isTyping(e)) return;
+    e.preventDefault(); fire();
+  });
+})();
+
+let typingTimer = null, typingState = false;
+function setUserTyping(v){
+  if (!ready || view !== 'chat' || typingState === v) return;
+  typingState = v;
+  roomRef().child('typing/user').set(v).catch(()=>{});
+}
+function kickTyping(){ clearTimeout(typingTimer); typingTimer = setTimeout(() => setUserTyping(false), 1600); }
+
+/* ---------------- 로그인 / 관리자 ---------------- */
+const modal = $('loginModal');
+function openLogin(){
+  if (view === 'admin') return;
+  modal.style.display = 'flex';
+  $('loginErr').textContent = '';
+  $('loginId').value = ''; $('loginPw').value = '';
+  $('loginEnter').disabled = false;
+  setTimeout(() => $('loginId').focus(), 50);
+}
+function closeLogin(){ modal.style.display = 'none'; }
+function enterAdmin(){
+  closeLogin();
+  setUserTyping(false);
+  stopGen();
+  view = 'admin';
+  $('chatView').style.display = 'none';
+  $('adminView').style.display = 'flex';
+  scrollAll();
+  setTimeout(() => $('ta2').focus(), 50);
+}
+function loginMessage(code){
+  if (code.includes('network')) return '네트워크 연결을 확인해 주세요';
+  if (code.includes('too-many-requests')) return '시도가 너무 많아요. 잠시 후 다시 해주세요';
+  if (code.includes('operation-not-allowed')) return 'Firebase에서 이메일/비밀번호 로그인이 꺼져 있어요';
+  return '아이디 또는 비밀번호가 올바르지 않습니다';
+}
+function tryLogin(){
+  const id = $('loginId').value.normalize('NFC').trim();
+  const pw = $('loginPw').value;
+  const err = $('loginErr'), btn = $('loginEnter');
+  if (btn.disabled) return;
+  if (id !== CONFIG.admin.id.normalize('NFC') || !pw){ err.textContent = '아이디 또는 비밀번호가 올바르지 않습니다'; return; }
+  if (!ready){ err.textContent = '서버에 연결되지 않았어요'; return; }
+  btn.disabled = true; err.textContent = '확인 중…';
+  firebase.auth().signInWithEmailAndPassword(CONFIG.admin.email, pw)
+    .then(() => { err.textContent = ''; enterAdmin(); })
+    .catch(e => { console.warn(e); err.textContent = loginMessage((e && e.code) || ''); })
+    .finally(() => { btn.disabled = false; });
+}
+$('loginEnter').addEventListener('click', tryLogin);
+$('loginId').addEventListener('keydown', e => { if (e.key === 'Enter' && !isTyping(e)){ e.preventDefault(); $('loginPw').focus(); } });
+$('loginPw').addEventListener('keydown', e => { if (e.key === 'Enter' && !isTyping(e)){ e.preventDefault(); tryLogin(); } });
+$('loginCancel').addEventListener('click', closeLogin);
+modal.addEventListener('click', e => { if (e.target === modal) closeLogin(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && modal.style.display === 'flex') closeLogin();
+  if (e.ctrlKey && e.shiftKey && (e.key === 'L' || e.key === 'l')){ e.preventDefault(); openLogin(); }
+});
+$('cornerDot').addEventListener('click', openLogin);
+
+$('logoutBtn').addEventListener('click', () => {
+  if (ready) firebase.auth().signOut().catch(()=>{});
+  view = 'chat';
+  $('adminView').style.display = 'none';
+  $('chatView').style.display = 'flex';
+  updateGen(); scrollAll();
+});
+
+// 새 대화: 두 번 눌러야 실행 (실수 방지)
+let armTimer = null;
+$('newChatBtn').addEventListener('click', () => {
+  const b = $('newChatBtn');
+  if (!b.classList.contains('armed')){
+    b.classList.add('armed'); b.textContent = '한 번 더 누르면 초기화';
+    clearTimeout(armTimer);
+    armTimer = setTimeout(() => { b.classList.remove('armed'); b.textContent = '새 대화'; }, 2500);
+    return;
+  }
+  clearTimeout(armTimer);
+  b.classList.remove('armed'); b.textContent = '새 대화';
+  roomRef().child('status/clearAt').set(firebase.database.ServerValue.TIMESTAMP)
+    .then(() => flashNote('새 대화를 시작했어요 (상대 화면도 초기화됨)'))
+    .catch(e => { console.warn(e); flashNote('초기화 실패 — 데이터베이스 규칙을 확인해 주세요', 6000); });
+});
+
+let noteTimer = null;
+function flashNote(text, ms = 3500){
+  const el = $('adminNote');
+  el.textContent = text; el.classList.add('on');
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => el.classList.remove('on'), ms);
+}
+
+if (params.get('admin') === '1') setTimeout(openLogin, 300);
+init();
+})();
+</script>
+</body>
+</html>
